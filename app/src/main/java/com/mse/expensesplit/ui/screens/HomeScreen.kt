@@ -1,6 +1,6 @@
 package com.mse.expensesplit.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,6 +136,14 @@ private fun CreateGroupDialog(
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    // In dark mode colorScheme.surface is the same near-black as the screen
+    // behind the scrim, which made this card invisible. surfaceVariant keeps
+    // it readable in both themes using existing tokens.
+    val cardColor = if (isSystemInDarkTheme()) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -145,11 +153,9 @@ private fun CreateGroupDialog(
         )
     ) {
         androidx.compose.material3.Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.85f)
-                .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large),
+            modifier = Modifier.fillMaxWidth(0.85f),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface
+            color = cardColor
         ) {
             Column(
                 modifier = Modifier.padding(Dimens.spacingLg),

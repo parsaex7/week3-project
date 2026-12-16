@@ -1,37 +1,159 @@
-# ExpenseSplit workshop
+# AGENTS.md — ExpenseSplit (تقسیم هزینه)
 
-ExpenseSplit is a Kotlin Android app built with Jetpack Compose and Material 3. The supplied Home screen creates and opens groups. The workshop starts at `GroupScreen.kt`, where students build the Add Expense form and Receipt view.
+Guide for AI coding agents working in this repository. Read this before editing code.
 
-## Implementation
+## What this project is
 
-- Start from `app/src/main/java/com/mse/expensesplit/ui/screens/GroupScreen.kt`. Follow the selected group ID from `MainActivity.kt` and preserve the existing Home flow.
-- For screen work, open the [Figma design](https://www.figma.com/design/UYhCGiVeUDWbzPwIEBvmAO/Untitled?node-id=13-3) and read [DesignMapping.md](docs/DesignMapping.md) to match the Compose components and theme tokens to the designs. Reuse the supplied buttons and inputs, and use theme tokens for color, typography, and spacing.
-- Use `GroupStore` for members and expenses. A newly created group starts with zero members, so the workflow must let users add members before recording an expense.
-- Validate the expense title, positive whole-toman amount representable as a `Long`, payer from the current group, and at least one participant from the group. Show errors beside their fields and save only valid expenses. Validate the member name when the user tries to add a member.
-- Build the receipt from the saved expenses. Show the list, total, and the transfers from `SettlementCalculator.calculateTransfers`, resolving member IDs to names. Handle empty groups and groups with no payments to settle.
+A Persian (RTL) Android app that splits shared expenses inside a group: create a
+group, add members, add expenses, and see who must pay whom at the end.
+Single-module Jetpack Compose app, no backend, no database — all state lives in an
+in-memory singleton.
 
-## Locked starter code
+This is the Week 3 workshop implementation for adding expenses and displaying receipts.
 
-Keep `data/SettlementCalculator.kt`, `ui/components/Buttons.kt`, `ui/components/Inputs.kt`, and all files in `ui/theme/` unchanged. Compose the provided APIs in the screen code.
+## Stack
 
-## Verification
+| Item | Value |
+|---|---|
+| Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) |
+| Build | Gradle 8.9 (wrapper), AGP 8.7.3, Kotlin Compose compiler plugin |
+| SDK | compileSdk 35, targetSdk 35, minSdk 24 |
+| Bytecode | Java 11 (`compileOptions`, `kotlinOptions.jvmTarget`) |
+| Compose BOM | `2024.12.01` (versions are managed by the BOM) |
+| Deps | `navigation-compose`, `activity-compose`, `lifecycle-runtime-compose`, `material-icons-extended` |
+| Tests | JUnit 4 JVM unit tests only (`app/src/test`), no instrumented/Robolectric tests |
+| Package | `com.mse.expensesplit` |
 
-Run these commands from the repository root.
+No version catalog, no Hilt/Koin, no Room, no Retrofit, no ViewModel layer. If you add
+a dependency, put the explicit version in `app/build.gradle.kts` (except Compose
+artifacts, which take their version from the BOM).
 
-```sh
-./gradlew assembleDebug
-./gradlew testDebugUnitTest
-./gradlew installDebug
+## Commands
+
+```bash
+./gradlew assembleDebug           # build debug APK
+./gradlew testDebugUnitTest       # run the 7 SettlementCalculator unit tests
+./gradlew installDebug            # install on a running device/emulator
+adb shell am start -n com.mse.expensesplit/.MainActivity
 ```
 
-Use `installDebug` when an emulator or Android device is connected. For setup or build failures, read [SETUP.md](SETUP.md).
+Use JDK 17 and Android SDK Platform 35. Set `ANDROID_HOME` to the SDK location
+or configure `sdk.dir` in the gitignored `local.properties`.
 
-For the end-to-end check, create a group and add Sara, Ali, and Nima. Submit an incomplete expense and verify that the relevant fields show errors and the receipt stays empty. Then save a 90,000-toman taxi expense paid by Sara and shared by all three. The receipt should list the expense, show a total of 90,000 tomans, and show Ali and Nima each paying Sara 30,000 tomans.
+Record the actual Gradle result and unit test count after verification.
+
+## Architecture / data flow
+
+```
+MainActivity (NavHost)
+   ├── home → HomeScreen → GroupStore.createGroup / allGroups
+   ├── group/{groupId} → GroupScreen → GroupStore.groupById / SettlementCalculator
+   └── group/{groupId}/add-expense → AddExpenseScreen → GroupStore.addMember / addExpense
+```
+
+- `data/GroupStore.kt` — `object` singleton backing a `SnapshotStateList<Group>`;
+  mutations replace the `Group` via `copy`, so Compose recomposes readers.
+- `data/SettlementCalculator.kt` — **pure, deterministic domain logic** plus the
+  `Member`, `Expense`, `Balance`, `Transfer` models. Never recalculate splits in UI
+  code: call the calculator and render its output.
+  - `calculateBalances(members, expenses): List<Balance>` — `net = paid − owed`;
+    positive means owed money, negative means owes.
+  - `calculateTransfers(members, expenses): List<Transfer>` — minimal payments
+    (`fromId` → `toId` → `amount`); zero balances produce no transfer.
+  - Split rule: equal shares; whole-toman remainder is handed out one toman at a
+    time in participant order (100,000 / 3 → 33,334 + 33,333 + 33,333).
+- `ui/screens/HomeScreen.kt` — finished: group list, empty state, FAB,
+  `CreateGroupDialog`, and the public `GroupRow` component.
+- `ui/screens/GroupScreen.kt` — receipt, expense list, total, and named transfers.
+- `ui/screens/AddExpenseScreen.kt` — member entry and validated expense form. The
+  form returns to the receipt after saving to the open group.
+- `MainActivity.kt` — theme + navigation only.
+
+`GroupStore` is a plain singleton, so screens read it directly inside composition
+(e.g. `val group = GroupStore.groupById(groupId)`). Keep that approach; do not
+introduce a ViewModel/DI framework unless the user explicitly asks for it.
+
+## ⚠️ Locked files — do not edit
+
+Each starts with `// ⚠️ DO NOT EDIT THIS FILE AT ALL`:
+
+- `app/src/main/java/com/mse/expensesplit/data/SettlementCalculator.kt`
+- `app/src/main/java/com/mse/expensesplit/ui/components/Buttons.kt`
+- `app/src/main/java/com/mse/expensesplit/ui/components/Inputs.kt`
+- `app/src/main/java/com/mse/expensesplit/ui/theme/` (all of it: `Color.kt`,
+  `Type.kt`, `Dimens.kt`, `Theme.kt`)
+
+Also avoid touching `SettlementCalculatorTest.kt` expectations. If a task seems to
+require changing a locked file, stop and ask, and check first whether the real
+problem is the data being passed in (wrong member ids, empty participants, amount
+not parsed as `Long`). Verify locked files are untouched with `git diff --stat`
+before finishing.
+
+## Design system rules
+
+Reuse what exists; never invent parallel versions:
+
+- Buttons: `PrimaryButton(text, onClick, modifier, enabled)`,
+  `SecondaryButton(...)` — `ui/components/Buttons.kt`.
+- Inputs: `TextInput`, `NumberInput`, `SelectInput`, `TextSelectInput` —
+  `ui/components/Inputs.kt`. `NumberInput` filters to digits. The form uses `toLongOrNull()` to validate
+  the range and checks that the amount is positive.
+- Colors: `MaterialTheme.colorScheme.*` (tokens in `ui/theme/Color.kt`). Never
+  hardcode `Color(0xFF…)`.
+- Spacing/sizes: `Dimens.spacingXs/Sm/Md/Lg/Xl`, `Dimens.ScreenPadding`,
+  `Dimens.ListItemSpacing`, `Dimens.ButtonHeight/FieldHeight/RowHeight`,
+  `Dimens.CornerRadius`. Never hardcode `dp` numbers in screens.
+- Text: `MaterialTheme.typography.titleLarge/titleMedium/bodyLarge/bodyMedium/labelLarge/labelMedium`.
+- Shapes: `MaterialTheme.shapes.small/medium/large`.
+
+`docs/DesignMapping.md` maps Figma frame/token names to these code symbols. When a
+Figma design is provided, match its names to this table instead of creating new
+components or tokens.
+
+## Conventions
+
+- Use the labels in the workshop Figma design and preserve the Persian Home title.
+  Keep the layouts compatible with RTL (`supportsRtl="true"`).
+- Composables are top-level, take a `modifier: Modifier = Modifier` parameter where
+  reusable, and state hoisting is preferred (`value` + `onValueChange` callbacks).
+- Every new reusable composable gets an `@Preview` wrapped in `ExpenseSplitTheme`,
+  following the style of the existing previews.
+- Screens use `Scaffold` + `TopAppBar`; money is `Long` whole tomans, formatted for
+  display only at the edge (Persian digits are optional, keep it consistent).
+- Keep screen changes focused on the group flow and its navigation in `MainActivity.kt`.
+
+## Current task / definition of done
+
+1. Open a group from Home. Add members on the expense form and validate blank names.
+2. Keep the expense title, amount, payer, and participants in form state. Validate
+   a nonblank title, a positive whole-toman `Long`, a payer from the open group,
+   and at least one participant from that group. Show errors next to the fields.
+3. Save one expense to the open group using its ID and the selected member IDs.
+4. Show the expense list and total on the receipt. Resolve the member IDs in
+   `SettlementCalculator.calculateTransfers(...)` to names. Show appropriate
+   empty-expense and no-transfer states.
+5. Check that the members, expense, and transfers are visible when returning
+   to the group in the same app session.
+
+For the required demo, have the coding agent record the emulator or device with
+ADB. Create a group and add Sara, Ali, and Nima. Attempt to save an incomplete
+expense and show the errors and empty receipt. Then record a 90,000-toman taxi
+expense paid by Sara and split among all three. Show the expense, the total,
+and the two transfers of 30,000 tomans from Ali and Nima to Sara.
 
 ## Submission
 
-The demo video is required. Have your coding agent run the end-to-end check on an emulator or Android device and record the screen with ADB. The recording should show group creation, adding members, form validation, and the saved expense and transfers on the receipt.
+Push the finished code and this file to your public fork of the workshop repo.
+Submit `Week3_{STUDENT_NUMBER}.zip` with these four files:
 
-Fork the [starter repository](https://github.com/AmirhosseinAghighi/week3-project) on GitHub. Keep your fork public and push your finished code and `AGENTS.md` to it.
+- `transcript.md` — Markdown exports for all relevant OpenCode sessions, in order.
+- `repo.txt` — the public fork URL on its own.
+- `app-debug.apk` — the debug APK built from the project.
+- `demo.mp4` — the required agent-recorded demo.
 
-Submit `Week3_{STUDENT_NUMBER}.zip` with `transcript.md` (the Markdown export of your OpenCode conversations for this exercise), `repo.txt` (the URL of your public fork), `app-debug.apk`, and `demo.mp4`. In each relevant OpenCode terminal session, run `/export`, choose Markdown, and save the result. If you used multiple sessions, combine their exports in order in `transcript.md`.
+## Don't
+
+- Don't rewrite settlement math, add a second calculator, or duplicate models.
+- Don't add persistence, networking, or new architecture layers unasked.
+- Don't reformat or reorder untouched files; keep commits focused.
+- Don't switch the dependency style (no version catalog unless asked).
